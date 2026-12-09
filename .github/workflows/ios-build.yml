@@ -1,0 +1,9 @@
+name: ios-build
+on: [workflow_dispatch, push]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swiftc -o t Padlock.swift ContentVerifier.swift Keccak.swift main.swift && ./t
