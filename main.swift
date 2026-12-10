@@ -13,4 +13,17 @@ check("content fail orange", padlock(name: "owndot.usa", punycode: "owndot.usa",
 let i = padlock(name: "bücher.example", punycode: "xn--bcher-kva.example", registryOK: true, contentOK: true)
 check("idn green shows 2 names", i.color == .green && i.shownNames.count == 2)
 check("idn orange if content fails", padlock(name: "bücher.example", punycode: "xn--bcher-kva.example", registryOK: true, contentOK: false).color == .orange)
+check("calldata owndot.usa", Registry.calldata("owndot.usa") == "0xaa5de4bd5846c64d72be07e6a141296227f44e2c9d9f7b01d16c8e161cf6349416fbe62c")
+check("cid from digest", Registry.cid(digestHex: "0x389e32cca36e15e9eb02a9c10fd3bf9dbcd0f6faf92617c1630f6bbb96c40127") == "bafybeibytyzmzi3ocxu6wavjyeh5hp45xtipn6xzeyl4cyypno5znrabe4")
+// live read-only checks (network)
+let sem = DispatchSemaphore(value: 0)
+Task {
+    if let r = await Registry.getCid(chain: "polygon", asciiName: "owndot.usa") {
+        check("live registry owndot.usa polygon", r.cid == "bafybeibytyzmzi3ocxu6wavjyeh5hp45xtipn6xzeyl4cyypno5znrabe4")
+        check("live root block owndot.usa", await Registry.rootBlockMatches(cid: r.cid, digestHex: r.digest))
+    } else { check("live registry owndot.usa polygon", false) }
+    check("live unknown name is nil", await Registry.getCid(chain: "polygon", asciiName: "zz-not-registered-xyz.usa") == nil)
+    sem.signal()
+}
+sem.wait()
 print(fails == 0 ? "ALL PASS" : "\(fails) FAILED"); exit(fails == 0 ? 0 : 1)
