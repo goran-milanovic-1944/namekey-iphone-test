@@ -48,6 +48,39 @@ let tn = ContentVerifier.parseNode(twoLinks)
 let tu = tn.flatMap { ContentVerifier.parseUnixFS($0.data) }
 check("chunked file 2 links 2 sizes", tn?.links.count == 2 && tu?.blockSizes.count == 2 && tu?.blockSizes.reduce(0, +) == 10)
 
+// --- issuer check: FNS token id, name key, setCid decoding (offline) ---
+// vectors read live on Polygon on 2026-12-10
+check("fns tokenId owndot.usa", IssuerCheck.tokenId("owndot.usa") == "206eab41a6a92be552d059b4f9e7f117ab7697da7ccdb07d84369ce4e6af5fac")
+check("fns tokenId berlin.germany", IssuerCheck.tokenId("berlin.germany") == "147ca0f25fdbd3a532fcbab1b4efb767075f67a97c1fc3a32afb5663ca600f63")
+check("fns tokenId one label", IssuerCheck.tokenId("usa") != nil)
+check("fns rejects three labels", IssuerCheck.tokenId("a.b.c.usa") == nil)
+check("fns rejects non ascii", IssuerCheck.tokenId("münchen.de") == nil)
+check("fns rejects leading dash", IssuerCheck.tokenId("-bad.usa") == nil)
+check("fns rejects 64 char label", IssuerCheck.tokenId(String(repeating: "a", count: 64) + ".usa") == nil)
+check("cid name key owndot.usa", IssuerCheck.nameKey("owndot.usa") == "0x5846c64d72be07e6a141296227f44e2c9d9f7b01d16c8e161cf6349416fbe62c")
+let dig = "389e32cca36e15e9eb02a9c10fd3bf9dbcd0f6faf92617c1630f6bbb96c40127"
+let singleInput = "0x7e79626a" + String(IssuerCheck.nameKey("owndot.usa").dropFirst(2)) + dig
+check("single setCid carries name and digest", IssuerCheck.inputCarries(singleInput, asciiName: "owndot.usa", digestHex: dig))
+check("single setCid rejects other digest", !IssuerCheck.inputCarries(singleInput, asciiName: "owndot.usa", digestHex: String(repeating: "0", count: 63) + "1"))
+check("single setCid rejects other name", !IssuerCheck.inputCarries(singleInput, asciiName: "access.usa", digestHex: dig))
+func w32(_ v: Int) -> [UInt8] {
+    var a = [UInt8](repeating: 0, count: 32); var x = v; var i = 31
+    while x > 0 { a[i] = UInt8(x & 0xff); x >>= 8; i -= 1 }
+    return a
+}
+func wPad(_ b: [UInt8]) -> [UInt8] { var a = b; while a.count % 32 != 0 { a.append(0) }; return a }
+let n0 = Array("a.usa".utf8), n1 = Array("owndot.usa".utf8)
+let d0 = [UInt8](repeating: 0x11, count: 32), d1 = [UInt8](repeating: 0x22, count: 32)
+var batchArgs: [UInt8] = w32(64) + w32(288)
+batchArgs += w32(2) + w32(64) + w32(128)                  // names[] : len 2, string offsets
+batchArgs += w32(n0.count) + wPad(n0)                     // "a.usa"
+batchArgs += w32(n1.count) + wPad(n1)                     // "owndot.usa"
+batchArgs += w32(2) + d0 + d1                             // cids[]
+let batchInput = "0x0f00b0f9" + ContentVerifier.hexString(batchArgs)
+check("batch setCid carries name and digest", IssuerCheck.inputCarries(batchInput, asciiName: "owndot.usa", digestHex: ContentVerifier.hexString(d1)))
+check("batch setCid rejects swapped digest", !IssuerCheck.inputCarries(batchInput, asciiName: "owndot.usa", digestHex: ContentVerifier.hexString(d0)))
+check("batch setCid rejects unknown name", !IssuerCheck.inputCarries(batchInput, asciiName: "zz.usa", digestHex: ContentVerifier.hexString(d1)))
+
 // --- live read-only checks (network) ---
 let sem = DispatchSemaphore(value: 0)
 Task {
@@ -61,12 +94,22 @@ Task {
         let last = bad.removeLast()
         bad.append(last == "0" ? "1" : "0")
         check("live dag rejects wrong digest", await ContentVerifier.verifyDag(rootDigestHex: bad) == nil)
+        let issuer = await IssuerCheck.verifyIssuer(chain: "polygon", asciiName: "owndot.usa", digestHex: r.digest)
+        print("ISSUER owndot.usa verdict=\(issuer.verdict.rawValue) owner=\(issuer.owner ?? "-") sender=\(issuer.sender ?? "-") tx=\(issuer.txHash ?? "-") block=\(issuer.block.map { String($0) } ?? "-")")
+        check("live issuer owndot.usa verified", issuer.verdict == .verified)
     } else { check("live registry owndot.usa polygon", false) }
     check("live unknown name is nil", await Registry.getCid(chain: "polygon", asciiName: "zz-not-registered-xyz.usa") == nil)
+    let noName = await IssuerCheck.verifyIssuer(chain: "polygon", asciiName: "zz-not-registered-xyz.usa", digestHex: dig)
+    check("live issuer unknown name is not verified", noName.verdict != .verified)
+    let unsup = await IssuerCheck.verifyIssuer(chain: "polygon", asciiName: "a.b.c.usa", digestHex: dig)
+    check("live issuer three labels unsupported", unsup.verdict == .unsupported)
     if let v = await Registry.getCid(chain: "base", asciiName: "villa.italia") {
         let dag = await ContentVerifier.verifyDag(rootDigestHex: v.digest)
         check("live dag villa.italia base", dag != nil && dag!.blocks >= 1)
         if let d = dag { print("DAG villa.italia blocks=\(d.blocks) links=\(d.links) payload=\(d.payloadBytes) depth=\(d.maxDepth) rootType=\(d.rootType)") }
+        let iss = await IssuerCheck.verifyIssuer(chain: "base", asciiName: "villa.italia", digestHex: v.digest)
+        print("ISSUER villa.italia verdict=\(iss.verdict.rawValue)")
+        check("live issuer villa.italia not green", iss.verdict != .verified)
     } else { check("live dag villa.italia base", false) }
     sem.signal()
 }
