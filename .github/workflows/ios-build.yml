@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - run: swiftc -o t Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift main.swift && ./t
+      - run: swiftc -o t Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Keccak.swift Registry.swift main.swift && ./t
   ios-app-compile:
     runs-on: macos-latest
     steps:
@@ -18,7 +18,7 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
           swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator \
             App/App/NameKeyApp.swift App/App/ContentView.swift App/App/WebView.swift App/App/NameResolver.swift \
-            Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift
+            Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Keccak.swift Registry.swift
       - name: link the app executable for the simulator
         run: |
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
@@ -26,5 +26,5 @@ jobs:
           swiftc -sdk "$SDK" -target arm64-apple-ios17.0-simulator -parse-as-library \
             -o build/NameKeyApp \
             App/App/NameKeyApp.swift App/App/ContentView.swift App/App/WebView.swift App/App/NameResolver.swift \
-            Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift
+            Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Keccak.swift Registry.swift
           file build/NameKeyApp
