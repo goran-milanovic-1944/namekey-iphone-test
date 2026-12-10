@@ -50,9 +50,9 @@ struct ContentView: View {
 
     private func detail(_ r: NameResolver.Resolution) -> String {
         if let d = r.content {
-            return "\(d.blocks) blocs verifies, \(d.payloadBytes) octets lus, profondeur \(d.maxDepth)"
+            return "\(d.blocks) blocs verifies, \(d.payloadBytes) octets lus, profondeur \(d.maxDepth) - \(r.issuer.verdict.rawValue)"
         }
-        return "contenu non verifie (\(r.padlock.reason ?? "-"))"
+        return "contenu non verifie (\(r.padlock.reason ?? "-")) - \(r.issuer.verdict.rawValue)"
     }
 
     private func go() async {
