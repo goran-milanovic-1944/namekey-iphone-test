@@ -1,9 +1,30 @@
 name: ios-build
 on: [workflow_dispatch, push]
 jobs:
-  build:
+  logic-tests:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
       - run: swiftc -o t Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift main.swift && ./t
+  ios-app-compile:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: typecheck the SwiftUI app against the iOS simulator SDK
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          echo "SDK=$SDK"
+          xcrun --sdk iphonesimulator --show-sdk-version
+          swiftc -typecheck -sdk "$SDK" -target arm64-apple-ios17.0-simulator \
+            App/NameKeyApp.swift App/ContentView.swift App/WebView.swift App/NameResolver.swift \
+            Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift
+      - name: link the app executable for the simulator
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          mkdir -p build
+          swiftc -sdk "$SDK" -target arm64-apple-ios17.0-simulator -parse-as-library \
+            -o build/NameKeyApp \
+            App/NameKeyApp.swift App/ContentView.swift App/WebView.swift App/NameResolver.swift \
+            Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift
+          file build/NameKeyApp
