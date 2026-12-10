@@ -6,4 +6,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - run: swiftc -o t Padlock.swift ContentVerifier.swift Keccak.swift Registry.swift main.swift && ./t
+      - run: swiftc -o t Padlock.swift Punycode.swift ContentVerifier.swift Keccak.swift Registry.swift main.swift && ./t
