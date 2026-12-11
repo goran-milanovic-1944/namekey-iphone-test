@@ -187,100 +187,79 @@ enum ContentVerifier {
         return "b" + out
     }
 
-    /// One block: fetch it, check its SHA-256 against the digest, parse it as dag-pb.
-    static func verifiedNode(digestHex: String, codec: UInt64) async -> PBNode? {
-        guard let d = hexBytes(digestHex), let c = cidString(digest: d, codec: codec) else { return nil }
-        guard let data = await fetchRawBlock(c) else { return nil }
-        guard sha256Hex(data) == d.map({ String(format: "%02x", $0) }).joined() else { return nil }
-        return parseNode([UInt8](data))
+    /// Fetch the raw block the gateway serves at <rootCid>/<path>. The gateway refuses to serve
+    /// an inner block by its own CID (403), but it does serve the block that sits at a path, so
+    /// this is the only honest route to a page's block.
+    static func fetchRawPath(rootCid: String, path: [String]) async -> Data? {
+        guard !path.isEmpty, let u = URL(string: "https://ipfs.namekey.link/ipfs/\(rootCid)/\(path.joined(separator: "/"))") else { return nil }
+        var r = URLRequest(url: u)
+        r.setValue("application/vnd.ipld.raw", forHTTPHeaderField: "accept")
+        r.timeoutInterval = 30
+        guard let (d, resp) = try? await URLSession.shared.data(for: r),
+              let code = (resp as? HTTPURLResponse)?.statusCode, code == 200 else { return nil }
+        return d
     }
 
-    /// Verify only the blocks that matter for one file: every directory block along the path,
-    /// the file block itself, then every chunk of that file. A site can be 91 MB of assets, so
-    /// the whole tree is not walked on every page load; the page that is displayed is.
-    static func verifyFile(rootDigestHex: String, path: [String], maxBlocks: Int = 96) async -> DagSummary? {
-        guard let rootDigest = hexBytes(rootDigestHex), rootDigest.count == 32, !path.isEmpty else { return nil }
+    /// Verify the root block alone: fetch it by the registry digest and check its SHA-256.
+    static func verifyRoot(rootDigestHex: String) async -> DagSummary? {
+        guard let rootDigest = hexBytes(rootDigestHex), rootDigest.count == 32,
+              let rootCid = Registry.cid(digestHex: hexString(rootDigest)) else { return nil }
+        guard let data = await fetchRawBlock(rootCid) else { return nil }
+        guard sha256Hex(data) == hexString(rootDigest) else { return nil }
+        guard let node = parseNode([UInt8](data)) else { return nil }
         var s = DagSummary()
-        var digestHex = hexString(rootDigest)
-        var codec: UInt64 = 0x70
-        for (i, label) in path.enumerated() {
-            guard let node = await verifiedNode(digestHex: digestHex, codec: codec) else { return nil }
-            s.blocks += 1
-            s.maxDepth = i
-            if i == 0, let u = parseUnixFS(node.data) { s.rootType = u.type }
-            guard let link = node.links.first(where: { $0.name == label }) else { return nil }
-            digestHex = hexString(link.cid.digest)
-            codec = link.cid.codec
-        }
-        guard let data = await fetchRawBlock(cidString(digest: hexBytes(digestHex) ?? [], codec: codec) ?? "") else { return nil }
-        guard sha256Hex(data) == digestHex else { return nil }
-        s.blocks += 1
-        if codec == 0x55 {
-            s.payloadBytes = data.count
-            s.declaredSize = UInt64(data.count)
-            return s
-        }
-        guard let node = parseNode([UInt8](data)), let u = parseUnixFS(node.data) else { return nil }
-        s.payloadBytes += u.data.count
-        s.declaredSize = u.fileSize ?? 0
-        if u.type == 2 && !u.blockSizes.isEmpty {
-            let total = u.blockSizes.reduce(0, +)
-            if total != (u.fileSize ?? 0) || u.blockSizes.count != node.links.count { return nil }
-        }
-        for l in node.links {
-            if s.blocks >= maxBlocks { return nil }
-            guard let c = cidString(digest: l.cid.digest, codec: l.cid.codec) else { return nil }
-            guard let chunk = await fetchRawBlock(c) else { return nil }
-            guard sha256Hex(chunk) == hexString(l.cid.digest) else { return nil }
-            s.blocks += 1
-            s.links += 1
-            s.payloadBytes += chunk.count
+        s.blocks = 1
+        s.links = node.links.count
+        s.declaredSize = UInt64(data.count)
+        if let u = parseUnixFS(node.data) {
+            s.rootType = u.type
+            s.payloadBytes = u.data.count
+            s.declaredSize = u.fileSize ?? UInt64(data.count)
         }
         return s
     }
 
-    /// Walk the whole DAG from the root digest: fetch each block, check its SHA-256 against the
-    /// CID that names it, then queue its children. dag-pb nodes are parsed for links; raw leaves
-    /// are counted as payload. nil on the first problem.
-    static func verifyDag(rootDigestHex: String, maxBlocks: Int = 128) async -> DagSummary? {
-        guard let rootDigest = hexBytes(rootDigestHex), rootDigest.count == 32 else { return nil }
-        guard let rootCid = Registry.cid(digestHex: hexString(rootDigest)) else { return nil }
+    /// Verify, block by block, only what is displayed: the root directory block, each directory
+    /// block along the path, and the file block itself. Every block must hash to the digest the
+    /// parent block records for it. The gateway will not serve inner blocks by CID, so a chunked
+    /// file's chunks are reported as not walked (complete = false) instead of being assumed good.
+    static func verifyFile(rootDigestHex: String, path: [String], maxBlocks: Int = 32) async -> DagSummary? {
+        guard let rootDigest = hexBytes(rootDigestHex), rootDigest.count == 32, !path.isEmpty,
+              let rootCid = Registry.cid(digestHex: hexString(rootDigest)) else { return nil }
         var s = DagSummary()
-        var queue: [(cid: String, digest: String, depth: Int, codec: UInt64)] = [(rootCid, hexString(rootDigest), 0, 0x70)]
-        var seen = Set<String>()
-        while !queue.isEmpty {
-            let item = queue.removeFirst()
-            if seen.contains(item.cid) { continue }
-            if seen.count >= maxBlocks { s.complete = false; break }
-            seen.insert(item.cid)
-            guard let data = await fetchRawBlock(item.cid) else { return nil }
-            guard sha256Hex(data) == item.digest else { return nil }
+        guard let rootData = await fetchRawBlock(rootCid), sha256Hex(rootData) == hexString(rootDigest),
+              let rootNode = parseNode([UInt8](rootData)) else { return nil }
+        s.blocks = 1
+        if let u = parseUnixFS(rootNode.data) { s.rootType = u.type }
+        var node = rootNode
+        for (i, label) in path.enumerated() {
+            guard let link = node.links.first(where: { $0.name == label }) else { return nil }
+            let sub = Array(path[0...i])
+            guard let data = await fetchRawPath(rootCid: rootCid, path: sub) else { return nil }
+            guard sha256Hex(data) == hexString(link.cid.digest) else { return nil }
             s.blocks += 1
-            if item.depth > s.maxDepth { s.maxDepth = item.depth }
-            if item.codec == 0x55 {
-                s.payloadBytes += data.count
-                continue
-            }
-            guard item.codec == 0x70, let node = parseNode([UInt8](data)) else { return nil }
-            if let u = parseUnixFS(node.data) {
-                s.payloadBytes += u.data.count
-                if item.depth == 0 {
-                    s.rootType = u.type
-                    s.declaredSize = u.fileSize ?? 0
-                    // a chunked file declares one block size per child link, and they must add up
-                    if u.type == 2 && !u.blockSizes.isEmpty {
-                        let total = u.blockSizes.reduce(0, +)
-                        if total != (u.fileSize ?? 0) || u.blockSizes.count != node.links.count { return nil }
+            s.maxDepth = i + 1
+            if s.blocks > maxBlocks { return nil }
+            if i == path.count - 1 {
+                // the file itself
+                s.payloadBytes = data.count
+                s.declaredSize = UInt64(data.count)
+                if link.cid.codec == 0x70 {
+                    if let n = parseNode([UInt8](data)) {
+                        s.links = n.links.count
+                        if let u = parseUnixFS(n.data) {
+                            s.payloadBytes = u.data.count
+                            s.declaredSize = u.fileSize ?? UInt64(data.count)
+                        }
+                        // chunks are not fetchable by CID through this gateway
+                        s.complete = n.links.isEmpty
                     }
                 }
+                return s
             }
-            for l in node.links {
-                guard l.cid.digest.count == 32 else { return nil }
-                guard let childCid = cidString(digest: l.cid.digest, codec: l.cid.codec) else { return nil }
-                s.links += 1
-                queue.append((childCid, hexString(l.cid.digest), item.depth + 1, l.cid.codec))
-            }
+            guard link.cid.codec == 0x70, let n = parseNode([UInt8](data)) else { return nil }
+            node = n
         }
-        return s.blocks > 0 ? s : nil
+        return nil
     }
 }
