@@ -212,6 +212,18 @@ enum IssuerCheck {
         return false
     }
 
+    /// The chain that owns the name: the preferred one first, then the other. A revert means
+    /// not found on that chain, which is normal: each name is minted on one of the two chains.
+    static func ownerChain(_ asciiName: String, prefer: String = "polygon") async -> (chain: String, owner: String)? {
+        guard let tid = tokenId(asciiName) else { return nil }
+        let order = prefer == "base" ? ["base", "polygon"] : ["polygon", "base"]
+        for chain in order {
+            guard let urls = Registry.rpcs[chain], let a = urls.first else { continue }
+            if let o = await ownerOf(tokenIdHex: tid, url: a) { return (chain, o) }
+        }
+        return nil
+    }
+
     // MARK: - the check
 
     static func verifyIssuer(chain: String, asciiName: String, digestHex: String) async -> Result {
