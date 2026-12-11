@@ -11,6 +11,7 @@ struct DagSummary: Equatable {
     var maxDepth = 0
     var rootType: UInt64 = 0
     var declaredSize: UInt64 = 0
+    var complete = true   // false when the walk stopped at maxBlocks
 }
 
 /// Same rule as the Android app: every block fetched from the HTTPS gateway must hash
@@ -186,6 +187,58 @@ enum ContentVerifier {
         return "b" + out
     }
 
+    /// One block: fetch it, check its SHA-256 against the digest, parse it as dag-pb.
+    static func verifiedNode(digestHex: String, codec: UInt64) async -> PBNode? {
+        guard let d = hexBytes(digestHex), let c = cidString(digest: d, codec: codec) else { return nil }
+        guard let data = await fetchRawBlock(c) else { return nil }
+        guard sha256Hex(data) == d.map({ String(format: "%02x", $0) }).joined() else { return nil }
+        return parseNode([UInt8](data))
+    }
+
+    /// Verify only the blocks that matter for one file: every directory block along the path,
+    /// the file block itself, then every chunk of that file. A site can be 91 MB of assets, so
+    /// the whole tree is not walked on every page load; the page that is displayed is.
+    static func verifyFile(rootDigestHex: String, path: [String], maxBlocks: Int = 96) async -> DagSummary? {
+        guard let rootDigest = hexBytes(rootDigestHex), rootDigest.count == 32, !path.isEmpty else { return nil }
+        var s = DagSummary()
+        var digestHex = hexString(rootDigest)
+        var codec: UInt64 = 0x70
+        for (i, label) in path.enumerated() {
+            guard let node = await verifiedNode(digestHex: digestHex, codec: codec) else { return nil }
+            s.blocks += 1
+            s.maxDepth = i
+            if i == 0, let u = parseUnixFS(node.data) { s.rootType = u.type }
+            guard let link = node.links.first(where: { $0.name == label }) else { return nil }
+            digestHex = hexString(link.cid.digest)
+            codec = link.cid.codec
+        }
+        guard let data = await fetchRawBlock(cidString(digest: hexBytes(digestHex) ?? [], codec: codec) ?? "") else { return nil }
+        guard sha256Hex(data) == digestHex else { return nil }
+        s.blocks += 1
+        if codec == 0x55 {
+            s.payloadBytes = data.count
+            s.declaredSize = UInt64(data.count)
+            return s
+        }
+        guard let node = parseNode([UInt8](data)), let u = parseUnixFS(node.data) else { return nil }
+        s.payloadBytes += u.data.count
+        s.declaredSize = u.fileSize ?? 0
+        if u.type == 2 && !u.blockSizes.isEmpty {
+            let total = u.blockSizes.reduce(0, +)
+            if total != (u.fileSize ?? 0) || u.blockSizes.count != node.links.count { return nil }
+        }
+        for l in node.links {
+            if s.blocks >= maxBlocks { return nil }
+            guard let c = cidString(digest: l.cid.digest, codec: l.cid.codec) else { return nil }
+            guard let chunk = await fetchRawBlock(c) else { return nil }
+            guard sha256Hex(chunk) == hexString(l.cid.digest) else { return nil }
+            s.blocks += 1
+            s.links += 1
+            s.payloadBytes += chunk.count
+        }
+        return s
+    }
+
     /// Walk the whole DAG from the root digest: fetch each block, check its SHA-256 against the
     /// CID that names it, then queue its children. dag-pb nodes are parsed for links; raw leaves
     /// are counted as payload. nil on the first problem.
@@ -198,7 +251,7 @@ enum ContentVerifier {
         while !queue.isEmpty {
             let item = queue.removeFirst()
             if seen.contains(item.cid) { continue }
-            if seen.count >= maxBlocks { return nil }
+            if seen.count >= maxBlocks { s.complete = false; break }
             seen.insert(item.cid)
             guard let data = await fetchRawBlock(item.cid) else { return nil }
             guard sha256Hex(data) == item.digest else { return nil }
