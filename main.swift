@@ -87,9 +87,9 @@ Task {
     if let r = await Registry.getCid(chain: "polygon", asciiName: "owndot.usa") {
         check("live registry owndot.usa polygon", r.cid == "bafybeibytyzmzi3ocxu6wavjyeh5hp45xtipn6xzeyl4cyypno5znrabe4")
         check("live root block owndot.usa", await Registry.rootBlockMatches(cid: r.cid, digestHex: r.digest))
-        let dag = await ContentVerifier.verifyDag(rootDigestHex: r.digest)
-        check("live dag root walk verified", dag != nil && dag!.blocks >= 1)
-        if let d = dag { print("DAG owndot.usa blocks=\(d.blocks) links=\(d.links) payload=\(d.payloadBytes) depth=\(d.maxDepth) rootType=\(d.rootType) complete=\(d.complete)") }
+        let root = await ContentVerifier.verifyRoot(rootDigestHex: r.digest)
+        check("live root block parsed", root != nil && root!.links > 0 && root!.rootType == 1)
+        if let d = root { print("ROOT owndot.usa links=\(d.links) rootType=\(d.rootType)") }
         let page = await ContentVerifier.verifyFile(rootDigestHex: r.digest, path: ["index.html"])
         check("live index.html verified block by block", page != nil && page!.blocks >= 2 && page!.payloadBytes > 1000)
         if let p = page { print("FILE index.html blocks=\(p.blocks) bytes=\(p.payloadBytes) declared=\(p.declaredSize)") }
@@ -97,7 +97,7 @@ Task {
         var bad = r.digest
         let last = bad.removeLast()
         bad.append(last == "0" ? "1" : "0")
-        check("live dag rejects wrong digest", await ContentVerifier.verifyDag(rootDigestHex: bad) == nil)
+        check("live root rejects wrong digest", await ContentVerifier.verifyRoot(rootDigestHex: bad) == nil)
         let issuer = await IssuerCheck.verifyIssuer(chain: "polygon", asciiName: "owndot.usa", digestHex: r.digest)
         print("ISSUER owndot.usa verdict=\(issuer.verdict.rawValue) owner=\(issuer.owner ?? "-") sender=\(issuer.sender ?? "-") tx=\(issuer.txHash ?? "-") block=\(issuer.block.map { String($0) } ?? "-")")
         check("live issuer owndot.usa verified", issuer.verdict == .verified)
@@ -108,8 +108,8 @@ Task {
     let unsup = await IssuerCheck.verifyIssuer(chain: "polygon", asciiName: "a.b.c.usa", digestHex: dig)
     check("live issuer three labels unsupported", unsup.verdict == .unsupported)
     if let v = await Registry.getCid(chain: "base", asciiName: "villa.italia") {
-        let dag = await ContentVerifier.verifyDag(rootDigestHex: v.digest)
-        check("live dag villa.italia base", dag != nil && dag!.blocks >= 1)
+        let root = await ContentVerifier.verifyRoot(rootDigestHex: v.digest)
+        check("live root villa.italia base", root != nil && root!.links > 0)
         check("live villa.italia index verified", await ContentVerifier.verifyFile(rootDigestHex: v.digest, path: ["index.html"]) != nil)
         if let d = dag { print("DAG villa.italia blocks=\(d.blocks) links=\(d.links) payload=\(d.payloadBytes) depth=\(d.maxDepth) rootType=\(d.rootType)") }
         let iss = await IssuerCheck.verifyIssuer(chain: "base", asciiName: "villa.italia", digestHex: v.digest)
