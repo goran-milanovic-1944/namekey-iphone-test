@@ -187,6 +187,16 @@ enum ContentVerifier {
         return "b" + out
     }
 
+    /// HTTP status of a raw block fetch, for diagnostics: 200 means the gateway served it.
+    static func gatewayStatus(_ cid: String) async -> Int {
+        guard let u = URL(string: "https://ipfs.namekey.link/ipfs/\(cid)?format=raw") else { return -1 }
+        var r = URLRequest(url: u)
+        r.setValue("application/vnd.ipld.raw", forHTTPHeaderField: "accept")
+        r.timeoutInterval = 20
+        guard let (_, resp) = try? await URLSession.shared.data(for: r) else { return -1 }
+        return (resp as? HTTPURLResponse)?.statusCode ?? -1
+    }
+
     /// Fetch the raw block the gateway serves at <rootCid>/<path>. The gateway refuses to serve
     /// an inner block by its own CID (403), but it does serve the block that sits at a path, so
     /// this is the only honest route to a page's block.
