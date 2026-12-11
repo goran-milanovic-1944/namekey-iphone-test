@@ -34,7 +34,8 @@ enum NameResolver {
                               padlock: padlock(name: display, punycode: ascii, registryOK: false, contentOK: false))
         }
         let issuer = await IssuerCheck.verifyIssuer(chain: owned.chain, asciiName: ascii, digestHex: reg.digest)
-        let dag = await ContentVerifier.verifyDag(rootDigestHex: reg.digest)
+        // the page that will be displayed, verified block by block, not the whole 91 MB tree
+        let dag = await ContentVerifier.verifyFile(rootDigestHex: reg.digest, path: ["index.html"])
         let lock = padlock(name: display, punycode: ascii,
                            registryOK: issuer.verdict == .verified,
                            contentOK: dag != nil)
