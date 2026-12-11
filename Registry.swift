@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 // Read-only CID registry reading (data from registry-notes, 2026-12-10). No transaction, no key.
 enum Registry {
     static let address = "0xb685777D41E506BF8C4a456f8AB4bA448505A3c9"
