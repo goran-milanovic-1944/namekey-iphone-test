@@ -29,7 +29,7 @@ jobs:
             Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Sha256.swift Keccak.swift Registry.swift
           file build/NameKeyApp
   ios-simulator-run:
-    runs-on: macos-latest
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
       - name: build a real .app bundle for the simulator
@@ -38,7 +38,7 @@ jobs:
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           APP=build/Payload/NameKey.app
           mkdir -p "$APP"
-          swiftc -sdk "$SDK" -target arm64-apple-ios17.0-simulator -parse-as-library -o "$APP/NameKey" \
+          swiftc -sdk "$SDK" -target x86_64-apple-ios17.0-simulator -parse-as-library -o "$APP/NameKey" \
             App/App/NameKeyApp.swift App/App/ContentView.swift App/App/WebView.swift App/App/NameResolver.swift \
             Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Sha256.swift Keccak.swift Registry.swift
           printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>NameKey</string><key>CFBundleIdentifier</key><string>com.goran.namekey</string><key>CFBundleName</key><string>NameKey</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.1</string><key>CFBundleVersion</key><string>1</string><key>MinimumOSVersion</key><string>17.0</string><key>UILaunchScreen</key><dict/><key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array></dict></plist>' > "$APP/Info.plist"
