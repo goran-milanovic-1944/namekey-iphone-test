@@ -1,5 +1,7 @@
 import Foundation
-import CryptoKit
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// What one verified DAG turned out to be. Filled only when every block matched.
 struct DagSummary: Equatable {
@@ -18,7 +20,7 @@ struct DagSummary: Equatable {
 enum ContentVerifier {
     // MARK: - hashing
 
-    static func sha256(_ d: Data) -> [UInt8] { Array(SHA256.hash(data: d)) }
+    static func sha256(_ d: Data) -> [UInt8] { Sha256.hash([UInt8](d)) }
     static func sha256Hex(_ d: Data) -> String { hexString(sha256(d)) }
     static func hexString(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.joined() }
     static func clean(_ h: String) -> String {
