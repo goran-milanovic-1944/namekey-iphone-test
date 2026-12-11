@@ -111,7 +111,7 @@ Task {
         let root = await ContentVerifier.verifyRoot(rootDigestHex: v.digest)
         check("live root villa.italia base", root != nil && root!.links > 0)
         check("live villa.italia index verified", await ContentVerifier.verifyFile(rootDigestHex: v.digest, path: ["index.html"]) != nil)
-        if let d = dag { print("DAG villa.italia blocks=\(d.blocks) links=\(d.links) payload=\(d.payloadBytes) depth=\(d.maxDepth) rootType=\(d.rootType)") }
+        if let d = root { print("ROOT villa.italia links=\(d.links) rootType=\(d.rootType)") }
         let iss = await IssuerCheck.verifyIssuer(chain: "base", asciiName: "villa.italia", digestHex: v.digest)
         print("ISSUER villa.italia on base verdict=\(iss.verdict.rawValue) owner=\(iss.owner ?? "-") sender=\(iss.sender ?? "-")")
         check("live issuer villa.italia verified on base", iss.verdict == .verified)
