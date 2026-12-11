@@ -161,13 +161,39 @@ enum ContentVerifier {
         return d
     }
 
+    /// CID string for a child block: dag-pb (0x70) keeps the CIDv1 dag-pb prefix; raw (0x55)
+    /// leaves are addressed by a CIDv1 raw prefix. UnixFS leaves are raw in modern IPFS, so both
+    /// codecs must be understood or a healthy DAG looks broken.
+    static func cidString(digest: [UInt8], codec: UInt64) -> String? {
+        guard digest.count == 32 else { return nil }
+        if codec == 0x70 { return Registry.cid(digestHex: hexString(digest)) }
+        guard codec == 0x55 else { return nil }
+        let bytes: [UInt8] = [0x01, 0x55, 0x12, 0x20] + digest
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+        var bits = 0
+        var v = 0
+        var out = ""
+        for b in bytes {
+            v = (v << 8) | Int(b)
+            bits += 8
+            while bits >= 5 {
+                out.append(alphabet[(v >> (bits - 5)) & 31])
+                bits -= 5
+            }
+            v &= (1 << bits) - 1
+        }
+        if bits > 0 { out.append(alphabet[(v << (5 - bits)) & 31]) }
+        return "b" + out
+    }
+
     /// Walk the whole DAG from the root digest: fetch each block, check its SHA-256 against the
-    /// CID that names it, then queue its dag-pb children. nil on the first problem.
+    /// CID that names it, then queue its children. dag-pb nodes are parsed for links; raw leaves
+    /// are counted as payload. nil on the first problem.
     static func verifyDag(rootDigestHex: String, maxBlocks: Int = 128) async -> DagSummary? {
         guard let rootDigest = hexBytes(rootDigestHex), rootDigest.count == 32 else { return nil }
         guard let rootCid = Registry.cid(digestHex: hexString(rootDigest)) else { return nil }
         var s = DagSummary()
-        var queue: [(cid: String, digest: String, depth: Int)] = [(rootCid, hexString(rootDigest), 0)]
+        var queue: [(cid: String, digest: String, depth: Int, codec: UInt64)] = [(rootCid, hexString(rootDigest), 0, 0x70)]
         var seen = Set<String>()
         while !queue.isEmpty {
             let item = queue.removeFirst()
@@ -176,9 +202,13 @@ enum ContentVerifier {
             seen.insert(item.cid)
             guard let data = await fetchRawBlock(item.cid) else { return nil }
             guard sha256Hex(data) == item.digest else { return nil }
-            guard let node = parseNode([UInt8](data)) else { return nil }
             s.blocks += 1
             if item.depth > s.maxDepth { s.maxDepth = item.depth }
+            if item.codec == 0x55 {
+                s.payloadBytes += data.count
+                continue
+            }
+            guard item.codec == 0x70, let node = parseNode([UInt8](data)) else { return nil }
             if let u = parseUnixFS(node.data) {
                 s.payloadBytes += u.data.count
                 if item.depth == 0 {
@@ -192,10 +222,10 @@ enum ContentVerifier {
                 }
             }
             for l in node.links {
-                guard l.cid.codec == 0x70, l.cid.digest.count == 32 else { return nil }
-                guard let childCid = Registry.cid(digestHex: hexString(l.cid.digest)) else { return nil }
+                guard l.cid.digest.count == 32 else { return nil }
+                guard let childCid = cidString(digest: l.cid.digest, codec: l.cid.codec) else { return nil }
                 s.links += 1
-                queue.append((childCid, hexString(l.cid.digest), item.depth + 1))
+                queue.append((childCid, hexString(l.cid.digest), item.depth + 1, l.cid.codec))
             }
         }
         return s.blocks > 0 ? s : nil
