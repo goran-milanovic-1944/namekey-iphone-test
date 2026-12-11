@@ -1,14 +1,22 @@
 name: ios-build
 on: [workflow_dispatch, push]
+
+# une seule execution par branche : un push plus recent annule celui qui tourne encore.
+# C'est ce qui evite une rafale de notifications quand plusieurs commits s'enchainent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   logic-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
       - run: swiftc -o t Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Sha256.swift Keccak.swift Registry.swift main.swift && ./t
   ios-app-compile:
     runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: typecheck the SwiftUI app against the iOS simulator SDK
