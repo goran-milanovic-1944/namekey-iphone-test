@@ -28,3 +28,39 @@ jobs:
             App/App/NameKeyApp.swift App/App/ContentView.swift App/App/WebView.swift App/App/NameResolver.swift \
             Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Sha256.swift Keccak.swift Registry.swift
           file build/NameKeyApp
+  ios-simulator-run:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build a real .app bundle for the simulator
+        run: |
+          set -e
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          APP=build/Payload/NameKey.app
+          mkdir -p "$APP"
+          swiftc -sdk "$SDK" -target arm64-apple-ios17.0-simulator -parse-as-library -o "$APP/NameKey" \
+            App/App/NameKeyApp.swift App/App/ContentView.swift App/App/WebView.swift App/App/NameResolver.swift \
+            Padlock.swift Punycode.swift ContentVerifier.swift IssuerCheck.swift Sha256.swift Keccak.swift Registry.swift
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>NameKey</string><key>CFBundleIdentifier</key><string>com.goran.namekey</string><key>CFBundleName</key><string>NameKey</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.1</string><key>CFBundleVersion</key><string>1</string><key>MinimumOSVersion</key><string>17.0</string><key>UILaunchScreen</key><dict/><key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array></dict></plist>' > "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          ls -l "$APP"
+      - name: boot a simulator, install the app, launch it, read its own log
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d) for x in d[k] if x["name"].startswith("iPhone")))')
+          echo "SIM=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Payload/NameKey.app
+          xcrun simctl launch "$UDID" com.goran.namekey
+          sleep 40
+          xcrun simctl io "$UDID" screenshot shot.png
+          ls -l shot.png
+          echo "--- processus vivant ?"
+          xcrun simctl spawn "$UDID" launchctl list | grep -i namekey || echo "NOT RUNNING"
+          echo "--- ce que l'app a ecrit elle-meme"
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "NAMEKEY"' --style compact | tail -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshot
+          path: shot.png
