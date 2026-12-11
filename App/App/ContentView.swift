@@ -57,7 +57,7 @@ struct ContentView: View {
 
     private func go() async {
         busy = true
-        result = await NameResolver.resolve(typed, chain: chain)
+        result = await NameResolver.resolve(typed, prefer: chain)
         busy = false
     }
 }
