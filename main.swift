@@ -108,8 +108,15 @@ Task {
         check("live dag villa.italia base", dag != nil && dag!.blocks >= 1)
         if let d = dag { print("DAG villa.italia blocks=\(d.blocks) links=\(d.links) payload=\(d.payloadBytes) depth=\(d.maxDepth) rootType=\(d.rootType)") }
         let iss = await IssuerCheck.verifyIssuer(chain: "base", asciiName: "villa.italia", digestHex: v.digest)
-        print("ISSUER villa.italia verdict=\(iss.verdict.rawValue)")
-        check("live issuer villa.italia not green", iss.verdict != .verified)
+        print("ISSUER villa.italia on base verdict=\(iss.verdict.rawValue) owner=\(iss.owner ?? "-") sender=\(iss.sender ?? "-")")
+        check("live issuer villa.italia verified on base", iss.verdict == .verified)
+        let issP = await IssuerCheck.verifyIssuer(chain: "polygon", asciiName: "villa.italia", digestHex: v.digest)
+        check("live issuer villa.italia not verified on polygon", issP.verdict != .verified)
+        let oc = await IssuerCheck.ownerChain("villa.italia")
+        check("live owner chain villa.italia is base", oc?.chain == "base")
+        let oc2 = await IssuerCheck.ownerChain("owndot.usa")
+        check("live owner chain owndot.usa is polygon", oc2?.chain == "polygon")
+        check("live owner chain unknown is nil", await IssuerCheck.ownerChain("zz-not-registered-xyz.usa") == nil)
     } else { check("live dag villa.italia base", false) }
     sem.signal()
 }
