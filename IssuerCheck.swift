@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Issuer check, the same rule as the Android app (Resolver.java 14-124, Reg.java 52-63):
 /// a CID is only accepted when the transaction that wrote it was sent by the current FNS
