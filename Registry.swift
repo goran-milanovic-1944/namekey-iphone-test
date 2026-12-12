@@ -6,8 +6,10 @@ import FoundationNetworking
 enum Registry {
     static let address = "0xb685777D41E506BF8C4a456f8AB4bA448505A3c9"
     static let rpcs: [String: [String]] = [
-        "polygon": ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"],
-        "base": ["https://base-rpc.publicnode.com", "https://base.drpc.org"]]
+        "polygon": ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org",
+                    "https://polygon-rpc.com", "https://polygon.llamarpc.com"],
+        "base": ["https://base-rpc.publicnode.com", "https://base.drpc.org",
+                 "https://mainnet.base.org", "https://base.llamarpc.com"]]
     // name must already be lowercase ASCII/punycode (IDN conversion: TODO own punycode)
     static func calldata(_ asciiName: String) -> String { "0xaa5de4bd" + hex(keccak256(Data(asciiName.utf8))) }
     static func base32(_ bytes: [UInt8]) -> String {
@@ -35,9 +37,14 @@ enum Registry {
     /// Both RPC must agree and be non-zero; otherwise nil (the padlock stays orange).
     static func getCid(chain: String, asciiName: String) async -> (digest: String, cid: String)? {
         let data = calldata(asciiName)
-        var res = [String?]()
-        for u in rpcs[chain] ?? [] { res.append(await ethCall(u, data)) }
-        guard res.count >= 2, let a = res[0], res.allSatisfy({ $0 == a }), a.count == 66, a.dropFirst(2).contains(where: { $0 != "0" }), let c = cid(digestHex: a) else { return nil }
+        // every host that answers is asked; the answer is accepted only when at least two
+        // independent hosts agree on the same non-zero digest. Unreachable hosts are not
+        // votes: a single answer is never enough.
+        var answers = [String]()
+        for u in rpcs[chain] ?? [] {
+            if let r = await ethCall(u, data), r.count == 66, r.dropFirst(2).contains(where: { $0 != "0" }) { answers.append(r) }
+        }
+        guard let a = answers.first, answers.filter({ $0 == a }).count >= 2, let c = cid(digestHex: a) else { return nil }
         return (a, c)
     }
     /// Root block from the gateway must hash (sha256) to the registry digest. Child blocks: TODO.
