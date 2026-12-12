@@ -59,7 +59,14 @@ jobs:
           echo "--- processus vivant ?"
           xcrun simctl spawn "$UDID" launchctl list | grep -i namekey || echo "NOT RUNNING"
           echo "--- ce que l'app a ecrit elle-meme"
-          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "NAMEKEY"' --style compact | tail -20
+          echo "--- une version reduite de la capture, en base64, pour la lire depuis le journal"
+          sips -Z 380 shot.png --out small.png >/dev/null
+          ls -l small.png
+          echo "SCREENSHOT_B64_START"
+          base64 -i small.png | tr -d '\n'
+          echo ""
+          echo "SCREENSHOT_B64_END"
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "NAMEKEY" OR process == "NameKey"' --style compact | tail -20
       - uses: actions/upload-artifact@v4
         with:
           name: simulator-screenshot
