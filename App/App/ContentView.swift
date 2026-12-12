@@ -136,10 +136,12 @@ struct ContentView: View {
     private func selfCheck() async {
         let r = await NameResolver.resolve("owndot.usa", prefer: "polygon")
         guard let r = r else {
-            print("NAMEKEY SELFCHECK none")
+            NSLog("NAMEKEY SELFCHECK none")
             return
         }
-        print("NAMEKEY SELFCHECK name=\(r.ascii) chain=\(r.chain) padlock=\(padlockName(r.padlock.color)) blocks=\(r.content?.blocks ?? -1) bytes=\(r.content?.payloadBytes ?? -1) verdict=\(r.issuer.verdict.rawValue)")
+        NSLog("NAMEKEY SELFCHECK name=%@ chain=%@ padlock=%@ blocks=%d bytes=%d verdict=%@",
+              r.ascii, r.chain, padlockName(r.padlock.color),
+              r.content?.blocks ?? -1, r.content?.payloadBytes ?? -1, r.issuer.verdict.rawValue)
         result = r
         if !r.cid.isEmpty { remember(r) }
     }
