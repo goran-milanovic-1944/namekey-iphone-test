@@ -218,8 +218,9 @@ enum IssuerCheck {
         guard let tid = tokenId(asciiName) else { return nil }
         let order = prefer == "base" ? ["base", "polygon"] : ["polygon", "base"]
         for chain in order {
-            guard let urls = Registry.rpcs[chain], let a = urls.first else { continue }
-            if let o = await ownerOf(tokenIdHex: tid, url: a) { return (chain, o) }
+            for a in Registry.rpcs[chain] ?? [] {
+                if let o = await ownerOf(tokenIdHex: tid, url: a) { return (chain, o) }
+            }
         }
         return nil
     }
@@ -230,7 +231,13 @@ enum IssuerCheck {
         guard let tid = tokenId(asciiName) else { return Result(verdict: .unsupported) }
         let urls = Registry.rpcs[chain] ?? []
         guard urls.count >= 2 else { return Result(verdict: .mismatch) }
-        let a = urls[0], b = urls[1]
+        // two hosts that actually answer; an unreachable host is not a second opinion
+        var live = [String]()
+        for u in urls where live.count < 2 {
+            if await blockNumber(u) != nil { live.append(u) }
+        }
+        guard live.count == 2 else { return Result(verdict: .noOwner) }
+        let a = live[0], b = live[1]
         guard let logs = await setCidLogs(chain: chain, nameKey: nameKey(asciiName), url: a),
               let newest = logs.last else { return Result(verdict: .noLog) }
         guard let t1 = await transaction(newest.tx, url: a), let t2 = await transaction(newest.tx, url: b) else {
