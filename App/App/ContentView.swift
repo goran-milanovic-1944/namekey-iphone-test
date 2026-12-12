@@ -134,6 +134,12 @@ struct ContentView: View {
     // MARK: ce que l'executeur de CI lit dans le journal du simulateur
 
     private func selfCheck() async {
+        for (chain, hosts) in Registry.rpcs {
+            for h in hosts {
+                let n = await IssuerCheck.blockNumber(h)
+                NSLog("NAMEKEY RPC %@ %@ %@", chain, h, n == nil ? "down" : "ok")
+            }
+        }
         let r = await NameResolver.resolve("owndot.usa", prefer: "polygon")
         guard let r = r else {
             NSLog("NAMEKEY SELFCHECK none")
