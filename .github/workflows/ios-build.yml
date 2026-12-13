@@ -1,3 +1,4 @@
+# trigger: sunday 13/12 - fresh run to get a macOS machine for the simulator job
 name: ios-build
 on: [workflow_dispatch, push]
 jobs:
