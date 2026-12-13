@@ -140,16 +140,20 @@ struct ContentView: View {
                 NSLog("NAMEKEY RPC %@ %@ %@", chain, h, n == nil ? "down" : "ok")
             }
         }
-        let r = await NameResolver.resolve("owndot.usa", prefer: "polygon")
-        guard let r = r else {
-            NSLog("NAMEKEY SELFCHECK none")
-            return
+        // three names, two chains: owndot.usa and mariages.france are minted on Polygon,
+        // villa.italia on Base. The owning chain decides where the CID is read.
+        let probes: [(String, String)] = [("owndot.usa", "polygon"), ("villa.italia", "base"), ("mariages.france", "polygon")]
+        for (name, prefer) in probes {
+            guard let r = await NameResolver.resolve(name, prefer: prefer) else {
+                NSLog("NAMEKEY SELFCHECK name=%@ none", name)
+                continue
+            }
+            NSLog("NAMEKEY SELFCHECK name=%@ chain=%@ padlock=%@ blocks=%d bytes=%d verdict=%@",
+                  r.ascii, r.chain, padlockName(r.padlock.color),
+                  r.content?.blocks ?? -1, r.content?.payloadBytes ?? -1, r.issuer.verdict.rawValue)
+            if result == nil { result = r }
+            if !r.cid.isEmpty { remember(r) }
         }
-        NSLog("NAMEKEY SELFCHECK name=%@ chain=%@ padlock=%@ blocks=%d bytes=%d verdict=%@",
-              r.ascii, r.chain, padlockName(r.padlock.color),
-              r.content?.blocks ?? -1, r.content?.payloadBytes ?? -1, r.issuer.verdict.rawValue)
-        result = r
-        if !r.cid.isEmpty { remember(r) }
     }
 
     // MARK: stockage local
