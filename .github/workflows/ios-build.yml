@@ -67,7 +67,7 @@ jobs:
           base64 -i small.png | tr -d '\n'
           echo ""
           echo "SCREENSHOT_B64_END"
-          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "NAMEKEY" OR process == "NameKey"' --style compact | tail -20
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "NAMEKEY" OR process == "NameKey"' --style compact | grep -E "NAMEKEY" | head -40
       - uses: actions/upload-artifact@v4
         with:
           name: simulator-screenshot
