@@ -85,7 +85,9 @@ check("batch setCid rejects unknown name", !IssuerCheck.inputCarries(batchInput,
 let sem = DispatchSemaphore(value: 0)
 Task {
     if let r = await Registry.getCid(chain: "polygon", asciiName: "owndot.usa") {
-        check("live registry owndot.usa polygon", r.cid == "bafybeibytyzmzi3ocxu6wavjyeh5hp45xtipn6xzeyl4cyypno5znrabe4")
+        // The CID registry is live data: the owner can point the name at a new site at any time,
+        // so the check is that the read is well formed and self-consistent, not a frozen CID.
+        check("live registry owndot.usa polygon", r.digest.count == 66 && Registry.cid(digestHex: r.digest) == r.cid && r.cid.hasPrefix("bafybei"))
         // The gateway is a third party: when it refuses or throttles, the padlock stays orange,
         // but that is not a code failure. Print the status and skip the gateway checks only then.
         let gw = await ContentVerifier.gatewayStatus(r.cid)
